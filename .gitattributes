@@ -1,2 +1,3 @@
 # Original Colab notebooks are kept for reference; count the repo as Python.
 notebooks/** linguist-documentation
+*.ipynb linguist-detectable=false
