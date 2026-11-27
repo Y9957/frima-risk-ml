@@ -1,7 +1,7 @@
 # FRIMA Risk ML — 가맹점 위험 진단 모델
 
 > KT AIVLE School 8기 Big Project **FRIMA (Franchise RIsk Management AI System)** 에서
-> 제가 맡은 **AI 모델링·이상탐지** 부분을, 누구나 실행해 볼 수 있게 다시 정리한 저장소입니다.
+> 제가 맡은 **더미데이터 생성 · LightGBM 위험 분류 · SHAP 판정 근거 · Isolation Forest 이상탐지 · 백엔드 배포** 부분을, 누구나 실행해 볼 수 있게 다시 정리한 저장소입니다.
 > 팀 서비스 전체 코드(웹·백엔드·에이전트)는 [팀 저장소](https://github.com/jiyoung456/Franchise-Management-System)에 있습니다.
 > Big Project 우수상 (2026.03)
 
@@ -25,19 +25,20 @@ flowchart LR
 
 | 구분 | 내용 | 원본 |
 |---|---|---|
-| 위험 분류 | LightGBM 3단계 분류(v1: POS·QSC 15개 지표, v2: 운영 지표 10개 추가), 점포별 최신 스냅샷 리스크 카드(JSONL) 생성 | `notebooks/original/v1_final.ipynb`, `v2_final.ipynb` |
-| 판정 근거 | SHAP TreeExplainer로 점포별 Top3 요인 추출, 한글 라벨·근거 문장 매핑 | 같은 노트북 |
-| 이상탐지 | Isolation Forest 구현, 팀원의 Robust Z-score 결과와 교차 비교 | `notebooks/original/isolationforest.ipynb` |
-| 외부 요인(v3) | 기상청 날씨(7일 강수·기온 편차)·공휴일 기반 외부 요인 코멘트 | `notebooks/original/v3_final.ipynb` |
+| 더미데이터 생성 | 실데이터가 없는 상황에서 정상·위험 조건을 정의하고 학습용 더미데이터 10만 건을 생성해 PostgreSQL에 적재 | 생성 코드 미보존 → `synthetic.py`로 재작성 |
+| 위험 분류 | LightGBM 3단계 분류 학습(v1: POS·QSC 15개 지표, v2: 운영 지표 10개 추가), 모델·피처 스키마 저장 | `notebooks/original/v1_final.ipynb`, `v2_final.ipynb` |
+| 판정 근거 (SHAP) | SHAP TreeExplainer로 점포별 Top3 위험 요인 추출, 한글 라벨·근거 문장을 붙인 리스크 카드(JSONL) 생성 | 같은 노트북 |
+| 이상탐지 | Isolation Forest 구현, 팀원의 Robust Z-score 결과와 교차 비교해 잠재 위험 후보 도출 | `notebooks/original/isolationforest.ipynb` |
 | 배포 | 백엔드 멀티스테이지 Dockerfile, GitHub Actions(GHCR 빌드·푸시 → EC2 `docker compose` 배포), 인프라 문서, `store_risk` 테이블 마이그레이션 | [팀 저장소](https://github.com/jiyoung456/Franchise-Management-System/commits?author=Y9957) |
 
-Robust Z-score 원본 노트북과 Gemini 기반 브리핑 에이전트, 웹 서비스는 팀원들의 작업이라 이 저장소에 넣지 않았습니다.
-`src/frima_ml/anomaly.py`의 Robust Z-score는 교차 비교를 실행하기 위해 같은 방식으로 다시 구현한 것입니다.
+**Robust Z-score, 외부 요인(날씨·공휴일) 코멘트, Gemini 브리핑 에이전트, 웹 서비스는 팀원들의 작업입니다.**
+이 저장소의 Robust Z-score(`anomaly.py`)와 외부 요인 코멘트(`context.py`)는
+제 작업을 전체 흐름 속에서 실행해 볼 수 있도록 같은 방식으로 다시 구현한 것입니다.
 
 ## 데이터에 대해
 
-FRIMA는 실제 가맹점 데이터를 받을 수 없어 **팀이 생성한 더미데이터**로 개발했습니다.
-그 생성 코드는 남아 있지 않아서, 이 저장소에는 **같은 스키마의 합성 데이터 생성기**(`synthetic.py`)를 새로 작성했습니다.
+FRIMA는 실제 가맹점 데이터를 받을 수 없어, 제가 정상·위험 조건을 정의해 만든 **더미데이터**로 개발했습니다.
+당시 생성 코드는 남아 있지 않아서, 이 저장소에는 **같은 스키마의 합성 데이터 생성기**(`synthetic.py`)를 새로 작성했습니다.
 아래 결과는 모두 이 합성 데이터에서 나온 것이며, 실제 매장 성과를 뜻하지 않습니다.
 
 생성기는 점포마다 보이지 않는 위험도 r(t)를 두고, 지표와 라벨을 모두 r(t)에 잡음을 섞어 만듭니다.
@@ -105,8 +106,8 @@ Robust Z는 "한 지표가 그 점포 평소보다 튄 날"을, Isolation Forest
   잠재 위험 탐색이라는 목적에 비해 이상 후보가 너무 적게 잡혔습니다. 점수 분포와 탐지 결과를 직접 보며 **상위 15%**로 조정했습니다.
 - **단일 모델 출력만 믿지 않음** — 지도학습 분류기는 라벨에 있는 위험만 찾습니다. 라벨과 독립적인 두 이상탐지 결과를 겹쳐 봐서
   분류기가 놓치는 신호를 따로 볼 수 있게 했습니다.
-- **외부 요인은 등급을 바꾸지 않음** — 장마·폭염·연휴 주간의 지표 하락을 점포 책임으로 오판하지 않도록,
-  날씨·공휴일 정보는 등급 대신 **설명 코멘트**로만 붙였습니다.
+- **점수보다 이유** — 현장 담당자에게는 등급보다 "무엇을 먼저 확인해야 하는지"가 필요합니다. 그래서 SHAP 값을 그대로 보여주지 않고,
+  지표마다 한글 라벨과 근거 문장을 붙여 카드에서 바로 읽히게 했습니다.
 
 ## 실행
 
@@ -141,7 +142,7 @@ src/frima_ml/
   anomaly.py     Robust Z-score, Isolation Forest, 교차 분류
   context.py     날씨 · 공휴일 외부 요인 코멘트 (v3)
   pipeline.py    전체 실행
-notebooks/original/   프로젝트 당시 작성한 원본 노트북 (Colab, 팀 더미데이터 기준 출력 포함)
+notebooks/original/   프로젝트 당시 원본 노트북 — LightGBM·SHAP·Isolation Forest (Colab, 더미데이터 기준 출력 포함)
 tests/                단위 · 통합 테스트
 ```
 
